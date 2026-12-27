@@ -14,7 +14,7 @@ A 5-minute starter template for building, testing, and shipping out-of-tree C++1
 | [`CMakeLists.txt`](CMakeLists.txt) | `find_package(lmflow CONFIG REQUIRED)` + `lmflow_add_plugin()` + CTest wiring |
 | [`plugin.yaml`](plugin.yaml) | Canonical plugin manifest convention (ABI versions, kernel contracts, options, metadata, counters) |
 | [`src/threshold_kernel.hpp`](src/threshold_kernel.hpp) | Idiomatic C++17 kernel (`GetContract`, `Initialize`, `BeginRun`, `Process`, `EndRun`, metadata, counters) |
-| [`src/plugin.cc`](src/plugin.cc) | Plugin entry points via `<lmflow/plugin.hpp>` + `LMFLOW_DEFINE_KERNEL_PLUGIN()` |
+| [`src/plugin.cc`](src/plugin.cc) | Plugin entry points via `<lmflow/plugin.hpp>` + optional `LMFLOW_DEFINE_KERNEL_PLUGIN_COMPAT_EX(...)` probes |
 | [`tests/threshold_kernel_test.cc`](tests/threshold_kernel_test.cc) | Standalone `lmflow::KernelRunner` unit tests (multi-run state, option validation, contract enforcement) |
 | [`examples/pipeline.yaml`](examples/pipeline.yaml) | Runnable YAML graph (`RangeSourceKernel` -> `ThresholdKernel` -> `type: route` -> `SinkKernel`) |
 | [`tests/python_smoke.py`](tests/python_smoke.py) | Verifies the exact same plugin binary loads in Python via `lmflow.load_plugin()` |
@@ -80,8 +80,8 @@ python3 tests/python_smoke.py build/liblmflow_threshold_plugin.so   # .dylib on 
 1. **Rename** the CMake project and plugin target in `CMakeLists.txt` (`lmflow_add_plugin(my_plugin ...)`).
 2. **Replace** `src/threshold_kernel.hpp` with your kernel(s) and register them with `LMFLOW_REGISTER_KERNEL_AS(ns::MyKernel, "MyKernel")` in `src/plugin.cc`.
 3. **Declare port contracts** in `static void GetContract(lmflow::Contract& c)` using built-in types (`LMFLOW_TYPE_BUFFER`, `LMFLOW_TYPE_I64`, `LMFLOW_TYPE_F64`, `LMFLOW_TYPE_STR`, `LMFLOW_TYPE_BYTES`, `LMFLOW_TYPE_BOOL`) so cross-language graphs and `lmflow kernels --contracts` can validate edges statically.
-4. **Keep `plugin.yaml` up to date** with your kernel names, options, emitted metadata keys, and counters.
-5. **Pin ABI expectations**: Core ABI v6 and Plugin ABI v3 are frozen (strictly additive-only across `v0.5.x`–`v0.9.x+`). Plugins built with `lmflow_add_plugin()` run unmodified across compatible LMFlow releases in CLI, Python, C/C++, Android, and Apple hosts.
+4. **Keep `plugin.yaml` and C ABI compatibility probes in sync** with your kernel names, `abi.min_lmflow_version`, `abi.required_features`, `abi.optional_features`, options, emitted metadata keys, and counters. On LMFlow `v0.11.0+` you can validate your manifest directly with `lmflow plugin verify --manifest plugin.yaml` and inspect loaded plugins with `lmflow plugin doctor`.
+5. **Pin ABI expectations**: Core ABI v6 and Plugin ABI v3 are frozen (strictly additive-only across `v0.5.x`–`v0.12.x+`). Guard `LMFLOW_DEFINE_KERNEL_PLUGIN_COMPAT_EX(...)` with `#ifdef LMFLOW_DEFINE_KERNEL_PLUGIN_COMPAT_EX` so the exact same plugin source builds cleanly against both older (`v0.5.x`–`v0.10.x`) and newer (`v0.11.0+`) LMFlow SDKs.
 
 ## Official Plugins Built on This ABI
 
