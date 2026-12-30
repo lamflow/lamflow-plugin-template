@@ -4,13 +4,13 @@
 #include <optional>
 #include <string>
 
-#include <lmflow/flow.hpp>
+#include <lamflow/flow.hpp>
 
 #include "threshold_kernel.hpp"
 
-namespace lmflow_template {
-LMFLOW_REGISTER_KERNEL(ThresholdKernel);
-}  // namespace lmflow_template
+namespace lamflow_template {
+LAMFLOW_REGISTER_KERNEL(ThresholdKernel);
+}  // namespace lamflow_template
 
 #define CHECK(cond)                                                            \
   do {                                                                         \
@@ -24,17 +24,17 @@ LMFLOW_REGISTER_KERNEL(ThresholdKernel);
 namespace {
 
 void TestBasicAndMetadata() {
-  lmflow::KernelRunner runner("ThresholdKernel", 1, 1);
+  lamflow::KernelRunner runner("ThresholdKernel", 1, 1);
   CHECK(runner.set_options_json(R"({"threshold": 15, "scale": 3})").ok());
   CHECK(runner.initialize().ok());
 
   // Run 1: verify values, timestamps, and metadata.
   CHECK(runner.begin_run().ok());
   for (int64_t i = 0; i < 8; ++i) {
-    CHECK(runner.add_input(0, lmflow::Packet::FromI64(i)).ok());
+    CHECK(runner.add_input(0, lamflow::Packet::FromI64(i)).ok());
     CHECK(runner.process(i * 10).ok());
 
-    std::optional<lmflow::Packet> out = runner.try_next(0);
+    std::optional<lamflow::Packet> out = runner.try_next(0);
     CHECK(out.has_value());
     int64_t scaled = 0;
     CHECK(out->AsI64(&scaled));
@@ -52,9 +52,9 @@ void TestBasicAndMetadata() {
 
   // Run 2: confirm multi-run state resets cleanly via BeginRun/EndRun.
   CHECK(runner.begin_run().ok());
-  CHECK(runner.add_input(0, lmflow::Packet::FromI64(10)).ok());
+  CHECK(runner.add_input(0, lamflow::Packet::FromI64(10)).ok());
   CHECK(runner.process(100).ok());
-  std::optional<lmflow::Packet> out = runner.try_next(0);
+  std::optional<lamflow::Packet> out = runner.try_next(0);
   CHECK(out.has_value());
   int64_t scaled = 0;
   CHECK(out->AsI64(&scaled) && scaled == 30);
@@ -63,19 +63,19 @@ void TestBasicAndMetadata() {
 }
 
 void TestOptionValidation() {
-  lmflow::KernelRunner runner("ThresholdKernel", 1, 1);
+  lamflow::KernelRunner runner("ThresholdKernel", 1, 1);
   CHECK(runner.set_options_json(R"({"scale": 0})").ok());
   CHECK(!runner.initialize().ok());
   CHECK(runner.shutdown().ok());
 }
 
 void TestContractRejectsWrongType() {
-  lmflow::KernelRunner runner("ThresholdKernel", 1, 1);
+  lamflow::KernelRunner runner("ThresholdKernel", 1, 1);
   CHECK(runner.initialize().ok());
   CHECK(runner.begin_run().ok());
-  CHECK(runner.add_input(0, lmflow::Packet::FromStr("not-an-int")).ok());
+  CHECK(runner.add_input(0, lamflow::Packet::FromStr("not-an-int")).ok());
   CHECK(!runner.process(0).ok());
-  CHECK(runner.end_run(LMFLOW_TERMINATION_ERROR, "type mismatch").ok());
+  CHECK(runner.end_run(LAMFLOW_TERMINATION_ERROR, "type mismatch").ok());
   CHECK(runner.shutdown().ok());
 }
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pathlib
 import sys
 
-import lmflow
+import lamflow
 
 
 def main() -> int:
@@ -14,9 +14,9 @@ def main() -> int:
         return 2
 
     plugin_path = pathlib.Path(sys.argv[1]).resolve()
-    lmflow.load_plugin(plugin_path)
+    lamflow.load_plugin(plugin_path)
     # Idempotent reload check.
-    lmflow.load_plugin(plugin_path)
+    lamflow.load_plugin(plugin_path)
 
     yaml_text = """
 nodes:
@@ -43,7 +43,7 @@ output_ports: [above, below]
 
     above_vals: list[tuple[int, int]] = []
     below_vals: list[tuple[int, int]] = []
-    with lmflow.Graph.from_yaml(yaml_text) as graph:
+    with lamflow.Graph.from_yaml(yaml_text) as graph:
         above_poller = graph.add_poller("above")
         below_poller = graph.add_poller("below")
         graph.start()

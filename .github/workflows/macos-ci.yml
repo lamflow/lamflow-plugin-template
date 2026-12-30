@@ -9,14 +9,14 @@ on:
     - cron: '17 21 * * *'
   workflow_dispatch:
     inputs:
-      lmflow_tag:
-        description: "LMFlow release tag to download the prebuilt native SDK from (e.g. v0.10.0; auto-detects or falls back to main)"
+      lamflow_tag:
+        description: "LamFlow release tag to download the prebuilt native SDK from (e.g. v0.10.0; auto-detects or falls back to main)"
         required: false
         default: "auto"
-      lmflow_repo:
-        description: "GitHub repository hosting LMFlow release archives"
+      lamflow_repo:
+        description: "GitHub repository hosting LamFlow release archives"
         required: false
-        default: "lmflow-ai/lmflow"
+        default: "lamflow/lamflow"
 
 permissions:
   contents: read
@@ -37,70 +37,94 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Resolve LMFlow SDK tag
-        id: lmflow-tag
+      - name: Resolve LamFlow SDK tag
+        id: lamflow-tag
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          LMFLOW_REPO: ${{ inputs.lmflow_repo || 'lmflow-ai/lmflow' }}
-          LMFLOW_TAG: ${{ inputs.lmflow_tag || 'auto' }}
-        run: |
-          set -euo pipefail
-          if [ "$LMFLOW_TAG" = "main" ]; then
-            TAG="main"
-          elif [ "$LMFLOW_TAG" = "auto" ]; then
-            TAG=$(gh release view --repo "$LMFLOW_REPO" --json tagName --jq .tagName 2>/dev/null || true)
-            if [ -z "$TAG" ]; then
-              TAG="main"
-            fi
-          else
-            TAG="$LMFLOW_TAG"
-          fi
-          echo "Resolved LMFlow SDK tag: ${TAG}"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-
-      - name: Cache prebuilt LMFlow SDK (${{ steps.lmflow-tag.outputs.tag }})
-        id: cache-lmflow-sdk
-        if: steps.lmflow-tag.outputs.tag != 'main'
-        uses: actions/cache@v4
-        with:
-          path: sdk
-          key: lmflow-sdk-${{ matrix.sdk_suffix }}-${{ steps.lmflow-tag.outputs.tag }}
-
-      - name: Resolve LMFlow native SDK (prebuilt release archive or main fallback)
-        if: steps.cache-lmflow-sdk.outputs.cache-hit != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          LMFLOW_REPO: ${{ inputs.lmflow_repo || 'lmflow-ai/lmflow' }}
-          TAG: ${{ steps.lmflow-tag.outputs.tag }}
+          LAMFLOW_REPO: ${{ inputs.lamflow_repo || 'lamflow/lamflow' }}
+          LAMFLOW_TAG: ${{ inputs.lamflow_tag || 'auto' }}
           SDK_SUFFIX: ${{ matrix.sdk_suffix }}
         run: |
           set -euo pipefail
-          mkdir -p sdk-archive sdk
+          MODE="source"
+          TAG=""
+          if [ "$LAMFLOW_TAG" != "main" ]; then
+            if [ "$LAMFLOW_TAG" = "auto" ]; then
+              CANDIDATE=$(gh release view --repo "$LAMFLOW_REPO" --json tagName --jq .tagName 2>/dev/null || true)
+            else
+              CANDIDATE="$LAMFLOW_TAG"
+            fi
+            if [ -n "$CANDIDATE" ]; then
+              ASSET="lamflow-${CANDIDATE}-${SDK_SUFFIX}.tar.gz"
+              if gh release view "$CANDIDATE" --repo "$LAMFLOW_REPO" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "$ASSET"; then
+                TAG="$CANDIDATE"
+                MODE="release"
+              fi
+            fi
+          fi
+          if [ "$MODE" = "source" ]; then
+            MAIN_SHA=$(git ls-remote "https://github.com/${LAMFLOW_REPO}.git" refs/heads/main | awk '{print substr($1,1,12)}')
+            TAG="main-${MAIN_SHA:-head}"
+          fi
+          echo "Resolved LamFlow SDK: mode=${MODE} tag=${TAG} (${SDK_SUFFIX})"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "mode=${MODE}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache LamFlow SDK (${{ steps.lamflow-tag.outputs.tag }})
+        id: cache-lamflow-sdk
+        uses: actions/cache@v4
+        with:
+          path: sdk
+          key: lamflow-sdk-${{ matrix.sdk_suffix }}-${{ steps.lamflow-tag.outputs.tag }}
+
+      - name: Acquire LamFlow native SDK (prebuilt release archive or main fallback)
+        if: steps.cache-lamflow-sdk.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LAMFLOW_REPO: ${{ inputs.lamflow_repo || 'lamflow/lamflow' }}
+          TAG: ${{ steps.lamflow-tag.outputs.tag }}
+          MODE: ${{ steps.lamflow-tag.outputs.mode }}
+          SDK_SUFFIX: ${{ matrix.sdk_suffix }}
+        run: |
+          set -euo pipefail
+          SDK_DIR="sdk"
+          case "$SDK_DIR" in
+            /*) SDK_ABS="$SDK_DIR" ;;
+            *)  SDK_ABS="$PWD/$SDK_DIR" ;;
+          esac
+          mkdir -p "$SDK_ABS" /tmp/lamflow-sdk-archive
           USE_RELEASE=false
-          if [ "$TAG" != "main" ]; then
-            ASSET="lmflow-${TAG}-${SDK_SUFFIX}.tar.gz"
-            if gh release download "$TAG" --repo "$LMFLOW_REPO" --pattern "$ASSET" --dir sdk-archive 2>/dev/null; then
-              tar xzf "sdk-archive/${ASSET}" -C sdk --strip-components=1
-              if grep -q "lmflow_add_plugin" sdk/lib/cmake/lmflow/lmflowConfig.cmake 2>/dev/null; then
-                echo "Using prebuilt LMFlow SDK ${LMFLOW_REPO}@${TAG} (${ASSET})"
+          if [ "$MODE" = "release" ]; then
+            ASSET="lamflow-${TAG}-${SDK_SUFFIX}.tar.gz"
+            if gh release download "$TAG" --repo "$LAMFLOW_REPO" --pattern "$ASSET" --dir /tmp/lamflow-sdk-archive --clobber 2>/dev/null; then
+              tar xzf "/tmp/lamflow-sdk-archive/${ASSET}" -C "$SDK_ABS" --strip-components=1
+              if grep -q "lamflow_add_plugin" "$SDK_ABS/lib/cmake/lamflow/lamflowConfig.cmake" 2>/dev/null; then
+                echo "Using prebuilt LamFlow SDK ${LAMFLOW_REPO}@${TAG} (${ASSET})"
                 USE_RELEASE=true
               else
-                echo "Release ${TAG} predates lmflow_add_plugin; falling back to building ${LMFLOW_REPO}@main"
-                rm -rf sdk/*
+                rm -rf "$SDK_ABS"/*
               fi
             fi
           fi
           if [ "$USE_RELEASE" = "false" ]; then
-            git clone --depth 1 "https://github.com/${LMFLOW_REPO}.git" lmflow-src
-            cmake -S lmflow-src -B lmflow-build \
+            rm -rf /tmp/lamflow-src /tmp/lamflow-build
+            git clone --depth 1 "https://github.com/${LAMFLOW_REPO}.git" /tmp/lamflow-src
+            export MACOSX_DEPLOYMENT_TARGET=13.0
+            cmake -S /tmp/lamflow-src -B /tmp/lamflow-build \
               -DCMAKE_BUILD_TYPE=Release \
-              -DLMFLOW_BUILD_CLI=ON \
-              -DLMFLOW_BUILD_SHARED_LIBS=OFF \
-              -DLMFLOW_BUILD_TESTS=OFF
-            cmake --build lmflow-build --parallel
-            cmake --install lmflow-build --prefix "$PWD/sdk"
+              -DLAMFLOW_BUILD_CLI=ON \
+              -DLAMFLOW_BUILD_SHARED_LIBS=OFF \
+              -DLAMFLOW_BUILD_FFMPEG_PLUGINS=OFF \
+              -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
+              -DLAMFLOW_BUILD_TESTS=OFF
+            cmake --build /tmp/lamflow-build --parallel
+            cmake --install /tmp/lamflow-build --prefix "$SDK_ABS"
+            rm -rf /tmp/lamflow-src /tmp/lamflow-build
           fi
-          ls -la sdk sdk/bin sdk/lib/cmake/lmflow
+          rm -rf /tmp/lamflow-sdk-archive
+          "$SDK_ABS/bin/lamflow" --version
 
       - name: Configure and build plugin against installed SDK
         run: |
@@ -112,11 +136,11 @@ jobs:
       - name: Run KernelRunner unit tests and CLI smoke tests
         run: ctest --test-dir build --output-on-failure
 
-      - name: Verify LMFLOW_KERNEL_PATH contract probing and pipeline run
+      - name: Verify LAMFLOW_KERNEL_PATH contract probing and pipeline run
         run: |
           set -euo pipefail
-          export LMFLOW_KERNEL_PATH="$PWD/build"
-          ./sdk/bin/lmflow kernels --json --contracts | python3 -c '
+          export LAMFLOW_KERNEL_PATH="$PWD/build"
+          ./sdk/bin/lamflow kernels --json --contracts | python3 -c '
           import json, sys
           data = json.load(sys.stdin)
           k = {item["name"]: item for item in data["kernels"]}["ThresholdKernel"]
@@ -126,7 +150,7 @@ jobs:
           assert [p["type"] for p in c["outputs"]] == ["I64"], c
           print("Verified ThresholdKernel contract:", c)
           '
-          ./sdk/bin/lmflow run examples/pipeline.yaml \
+          ./sdk/bin/lamflow run examples/pipeline.yaml \
             --trace build/ci.trace.json \
             --diag-dot build/ci.diag.dot
           test -s build/ci.trace.json
