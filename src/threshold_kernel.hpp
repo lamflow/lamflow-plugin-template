@@ -1,42 +1,42 @@
-#ifndef LMFLOW_TEMPLATE_THRESHOLD_KERNEL_HPP_
-#define LMFLOW_TEMPLATE_THRESHOLD_KERNEL_HPP_
+#ifndef LAMFLOW_TEMPLATE_THRESHOLD_KERNEL_HPP_
+#define LAMFLOW_TEMPLATE_THRESHOLD_KERNEL_HPP_
 
 #include <cstdint>
 #include <string>
 
-#include <lmflow/flow.hpp>
+#include <lamflow/flow.hpp>
 
-namespace lmflow_template {
+namespace lamflow_template {
 
 // Minimal, idiomatic Core ABI v6 / Plugin ABI v3 kernel:
 //   - Declares static port contracts in GetContract() (visible to
-//     `lmflow kernels --json --contracts`).
+//     `lamflow kernels --json --contracts`).
 //   - Validates node options once in Initialize().
 //   - Resets per-run counters in BeginRun() and logs a summary in EndRun().
 //   - Emits scaled I64 packets tagged with metadata for `type: route`.
-class ThresholdKernel : public lmflow::Kernel {
+class ThresholdKernel : public lamflow::Kernel {
  public:
-  static void GetContract(lmflow::Contract& c) {
-    c.InputSetBuiltin(0, LMFLOW_TYPE_I64);
-    c.OutputSetBuiltin(0, LMFLOW_TYPE_I64);
+  static void GetContract(lamflow::Contract& c) {
+    c.InputSetBuiltin(0, LAMFLOW_TYPE_I64);
+    c.OutputSetBuiltin(0, LAMFLOW_TYPE_I64);
   }
 
-  lmflow::Status Initialize(lmflow::Context& cc) override {
+  lamflow::Status Initialize(lamflow::Context& cc) override {
     threshold_ = cc.OptionI64("threshold", 10);
     scale_ = cc.OptionI64("scale", 1);
     if (scale_ == 0) {
       return cc.Fail("ThresholdKernel: options.scale must be non-zero");
     }
-    return lmflow::Status::Ok();
+    return lamflow::Status::Ok();
   }
 
-  lmflow::Status BeginRun(lmflow::Context& /*cc*/) override {
+  lamflow::Status BeginRun(lamflow::Context& /*cc*/) override {
     items_processed_ = 0;
     items_above_ = 0;
-    return lmflow::Status::Ok();
+    return lamflow::Status::Ok();
   }
 
-  lmflow::Status Process(lmflow::Context& cc) override {
+  lamflow::Status Process(lamflow::Context& cc) override {
     int64_t value = 0;
     if (!cc.Input(0).AsI64(&value)) {
       return cc.Fail("ThresholdKernel: input 0 must be I64");
@@ -46,9 +46,9 @@ class ThresholdKernel : public lmflow::Kernel {
     const bool above = scaled >= threshold_;
     const int64_t delta = scaled - threshold_;
 
-    lmflow::Packet out = lmflow::Packet::FromI64(scaled).At(cc.InputTimestamp());
-    if (out.SetMetadata("above_threshold", above) != LMFLOW_OK ||
-        out.SetMetadata("delta", delta) != LMFLOW_OK) {
+    lamflow::Packet out = lamflow::Packet::FromI64(scaled).At(cc.InputTimestamp());
+    if (out.SetMetadata("above_threshold", above) != LAMFLOW_OK ||
+        out.SetMetadata("delta", delta) != LAMFLOW_OK) {
       return cc.Fail("ThresholdKernel: failed to attach packet metadata");
     }
 
@@ -60,15 +60,15 @@ class ThresholdKernel : public lmflow::Kernel {
     }
 
     cc.Emit(0, std::move(out));
-    return lmflow::Status::Ok();
+    return lamflow::Status::Ok();
   }
 
-  lmflow::Status EndRun(lmflow::Context& cc) override {
+  lamflow::Status EndRun(lamflow::Context& cc) override {
     const std::string summary =
         "ThresholdKernel run complete: processed=" + std::to_string(items_processed_) +
         ", above_threshold=" + std::to_string(items_above_);
     cc.LogInfo(summary.c_str());
-    return lmflow::Status::Ok();
+    return lamflow::Status::Ok();
   }
 
  private:
@@ -78,6 +78,6 @@ class ThresholdKernel : public lmflow::Kernel {
   int64_t items_above_ = 0;
 };
 
-}  // namespace lmflow_template
+}  // namespace lamflow_template
 
-#endif  // LMFLOW_TEMPLATE_THRESHOLD_KERNEL_HPP_
+#endif  // LAMFLOW_TEMPLATE_THRESHOLD_KERNEL_HPP_
